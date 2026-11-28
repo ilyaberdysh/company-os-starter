@@ -84,7 +84,7 @@ BRAIN_DIR=/tmp/demo-brain SKILLS_DIR=/tmp/demo-skills DB_PATH=/tmp/demo-gateway.
 BRAIN_DIR=/tmp/demo-brain DB_PATH=/tmp/demo-gateway.db node dist/cli.js token issue anna --days 1
 ```
 
-Без `SSO_CLIENT_ID` и `SSO_CLIENT_SECRET` вход через OAuth выключен: работают только личные токены, а `/.well-known/oauth-authorization-server` отвечает 404.
+Без `SSO_CLIENT_ID` и `SSO_CLIENT_SECRET` вход через OAuth выключен: работают только личные токены, а `/.well-known/oauth-authorization-server` отвечает 404. Проверить вход без Google можно через локальный OIDC-мок: [dev/README.md](dev/README.md). Только для локальной проверки, в прод не ставить.
 
 Проверка без клиента: `curl -s localhost:3000/v1/tools/whoami -H "Authorization: Bearer <токен>" -H 'content-type: application/json' -d '{}'`. Остальные инструменты вызываются так же, по имени: `/v1/tools/brain_search`, `/v1/tools/brain_read`.
 
