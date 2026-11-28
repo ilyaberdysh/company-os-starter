@@ -1,0 +1,41 @@
+# Люди и сервисные роли компании «Пример».
+# Чтение: человек читает заметку, если её access пересекается с {public} + groups + reads.
+# Запись: зоны записи групп человека из roles.yaml. reads и tools запись не дают.
+# Сервисная роль (kind: service) — роль облачного агента. Она входит только по токену шлюза.
+# Чтобы изменить файл, открой PR. Ревью: [TODO: кто из founders].
+people:
+  - id: anna                  # a-z0-9._-, не меняется
+    name: Анна Смирнова
+    email: anna@example.com   # вход через SSO по этой почте
+    groups: [team, founders]  # чтение меток групп, запись по roles.yaml, инструменты групп
+    reads: [finance]          # необязательно: чтение меток сверх групп, записи не даёт
+    tools: [crm_deal]         # необязательно: закрытые инструменты шлюза, записи не даёт
+    active: true              # необязательно, по умолчанию true. false закрывает вход
+  - id: boris
+    name: Борис Ким
+    email: boris@example.com
+    groups: [team, sales]
+  - id: vera
+    name: Вера Орлова
+    email: vera@example.com
+    groups: [team, support]
+  - id: gleb
+    name: Глеб Титов
+    email: gleb@example.com
+    groups: [team, product, admin]
+  - id: dina
+    name: Дина Лебедева
+    email: dina@example.com
+    groups: [team, marketing]
+  - id: support-bot
+    name: Бот поддержки
+    kind: service             # сервисная роль облачного агента, вход только по токену
+    groups: []                # [] = читает только public
+    tools: [brain_search, brain_read]   # для сервисной роли список инструментов обязателен
+  - id: help-writer
+    name: Агент справки
+    kind: service
+    groups: [support]
+    write: [support/public]   # зоны записи сервисной роли (людям зоны задаёт roles.yaml)
+    write_mode: approval      # approval (по умолчанию): запись только с подписью доверенного кода. direct: без подписи
+    tools: [brain_search, brain_read, brain_write]
