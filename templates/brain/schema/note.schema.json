@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/schema/note.schema.json",
+  "title": "Frontmatter заметки базы знаний",
+  "description": "Поля в начале файла заметки между строками ---. Полные правила: RULES.md. Линтер: scripts/lint_brain.py.",
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "access",
+    "owner",
+    "updated",
+    "review_by"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{6,64}$",
+      "description": "Неизменяемый идентификатор: a-z, 0-9 и дефис, 6–64 символа. Уникален в базе. Меняется только через PR."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Название заметки."
+    },
+    "access": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9_-]+$"
+      },
+      "description": "Метки доступа: public или имена групп из roles.yaml. public не смешивается с другими метками. Заметку без access не читает никто."
+    },
+    "owner": {
+      "type": "string",
+      "pattern": "^[a-z0-9._-]+$",
+      "description": "id человека из people.yaml. Он отвечает за актуальность заметки."
+    },
+    "updated": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Дата последнего изменения факта, ГГГГ-ММ-ДД."
+    },
+    "review_by": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Дата проверки владельцем, ГГГГ-ММ-ДД. Не раньше updated."
+    },
+    "kind": {
+      "enum": [
+        "fact",
+        "process",
+        "decision",
+        "glossary",
+        "index",
+        "desk"
+      ],
+      "default": "fact",
+      "description": "Тип заметки. fact требует строку «Как проверить:» в теле. index и desk лежат в корне папки отдела."
+    },
+    "source": {
+      "description": "Источник факта: ссылка или файл в репозитории.",
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "repo",
+            "path"
+          ],
+          "properties": {
+            "repo": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "contains": {
+              "const": "public"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "access": {
+            "maxItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

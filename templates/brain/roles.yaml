@@ -1,0 +1,34 @@
+# Группы (роли) компании «Пример».
+# Имя группы — метка доступа (access) заметки. Допустимые метки: public и имена групп этого файла.
+# description: кто входит в группу и что она делает.
+# write: папки, в которые группа пишет. Путь заметки начинается с одной из них. "*" = все папки.
+#   Запись в папку не даёт чтения: человек пишет заметку, только если читает её итоговую метку.
+# tools: необязательно. Закрытые инструменты шлюза для всех людей группы.
+# Чтобы изменить файл, открой PR. Ревью: [TODO: кто из founders].
+groups:
+  team:
+    description: все сотрудники. Пишут факты о функциях продукта.
+    write: [product/features]
+  sales:
+    description: отдел продаж
+    write: [sales]
+    tools: [crm_deal]
+  support:
+    description: поддержка клиентов
+    write: [support]
+  marketing:
+    description: маркетинг
+    write: [marketing]
+  product:
+    description: продукт и тарифы
+    write: [product]
+  finance:
+    description: только чтение метки finance. Папку finance пишут founders.
+    write: []
+  founders:
+    description: основатели. Пишут во все папки.
+    write: ["*"]
+  admin:
+    description: читает журнал вызовов шлюза
+    write: []
+    tools: [calls_recent]
