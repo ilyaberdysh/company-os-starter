@@ -29,7 +29,7 @@ export function safePath(path: string): string {
   return normalized;
 }
 
-const NOT_NOTES = new Set(["README.md", "AGENTS.md", "RULES.md", "CONTRIBUTING.md"]);
+const NOT_NOTES = new Set(["README.md", "AGENTS.md", "RULES.md", "CONTRIBUTING.md", "company-os-plan.md"]);
 
 export class Brain {
   private index: DatabaseSync | undefined;

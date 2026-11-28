@@ -7,7 +7,7 @@
 Запуск: python3 scripts/lint_brain.py [корень базы]
 Корень по умолчанию: папка над scripts/.
 Код возврата: 0 нет ошибок, 1 есть ошибки, 2 нет PyYAML.
-Зависимость: PyYAML (pip install pyyaml).
+Зависимость: PyYAML (python3 -m venv .venv && .venv/bin/pip install pyyaml).
 """
 import datetime
 import os
@@ -17,7 +17,7 @@ import sys
 try:
     import yaml
 except ImportError:
-    sys.stderr.write("Нужен PyYAML: pip install pyyaml\n")
+    sys.stderr.write("Нужен PyYAML: python3 -m venv .venv && .venv/bin/pip install pyyaml\n")
     sys.exit(2)
 
 REQUIRED_FIELDS = ("id", "title", "access", "owner", "updated", "review_by")
@@ -28,7 +28,7 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MAX_WORDS = 2000
 CHECK_PHRASE = "Как проверить:"
 SKIP_DIRS = {"scripts", "schema", "node_modules", "__pycache__"}
-ROOT_DOCS = {"README.md", "RULES.md", "AGENTS.md", "CONTRIBUTING.md"}
+ROOT_DOCS = {"README.md", "RULES.md", "AGENTS.md", "CONTRIBUTING.md", "company-os-plan.md"}
 DEPARTMENT_ROOT_FILES = ("index.md", "desk.md")
 ALLOWED_EMAIL_DOMAIN = "example.com"
 FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---[ \t]*(?:\n|\Z)(.*)\Z", re.S)
@@ -81,24 +81,36 @@ def as_text(value):
     return "" if value is None else str(value)
 
 
-def find_sensitive(text):
+def load_email_domains(root):
+    """Домены почт, которые можно писать в заметках: example.com и домены людей из people.yaml."""
+    path = os.path.join(root, "people.yaml")
+    domains = {ALLOWED_EMAIL_DOMAIN}
+    if os.path.isfile(path):
+        for person in load_yaml(path).get("people") or []:
+            email = str(person.get("email") or "") if isinstance(person, dict) else ""
+            if "@" in email:
+                domains.add(email.rsplit("@", 1)[1].lower())
+    return domains
+
+
+def find_sensitive(text, email_domains=(ALLOWED_EMAIL_DOMAIN,)):
     """Список сообщений о секретах, чужих почтах и телефонах в тексте."""
     found = []
     for label, pattern in SECRET_PATTERNS:
         if pattern.search(text):
             found.append("похоже на секрет: " + label + ". Убери значение, ключи хранятся только в шлюзе")
     for match in EMAIL_RE.finditer(text):
-        if match.group(1).lower() != ALLOWED_EMAIL_DOMAIN:
-            found.append("почта вне @" + ALLOWED_EMAIL_DOMAIN + ": " + match.group(0) + ". Пиши id, а не почту")
+        if match.group(1).lower() not in email_domains:
+            found.append("почта вне @" + ", @".join(sorted(email_domains)) + ": " + match.group(0) + ". Пиши id, а не почту")
     for pattern in PHONE_RES:
         for match in pattern.finditer(text):
             found.append("похоже на телефон: " + match.group(0).strip() + ". Не пиши телефоны в базу")
     return found
 
 
-def check_note(rel, text, groups, people):
+def check_note(rel, text, groups, people, email_domains=(ALLOWED_EMAIL_DOMAIN,)):
     """Возвращает (ошибки, id) одной заметки. rel: путь от корня базы через "/"."""
-    errors = find_sensitive(text)
+    errors = find_sensitive(text, email_domains)
     match = FRONTMATTER_RE.match(text.replace("\r\n", "\n"))
     if not match:
         return ["нет frontmatter: файл начинается с --- и полей заметки"] + errors, ""
@@ -190,6 +202,7 @@ def lint(root):
     if not groups:
         report.append(("roles.yaml", "нет файла или раздела groups"))
     people = load_people(root)
+    email_domains = load_email_domains(root)
     if people is None:
         report.append(("people.yaml", "нет файла"))
     seen_ids = {}
@@ -213,7 +226,7 @@ def lint(root):
                 continue
             with open(os.path.join(dirpath, filename), encoding="utf-8") as handle:
                 text = handle.read()
-            errors, note_id = check_note(rel, text, groups, people)
+            errors, note_id = check_note(rel, text, groups, people, email_domains)
             if note_id:
                 if note_id in seen_ids:
                     errors.append("id " + note_id + " уже есть в " + seen_ids[note_id])

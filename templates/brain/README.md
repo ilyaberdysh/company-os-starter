@@ -37,11 +37,13 @@
 Линтеру нужен Python 3 и PyYAML.
 
 ```
-pip install pyyaml
-python3 scripts/lint_brain.py
-python3 -m unittest discover -s scripts
+python3 -m venv .venv && .venv/bin/pip install pyyaml
+.venv/bin/python scripts/lint_brain.py
+.venv/bin/python -m unittest discover -s scripts
 ```
 
-Линтер печатает ошибки в виде `путь: сообщение`. Код возврата 0 значит, что ошибок нет. Код 1 значит, что ошибки есть. Чтобы проверить другую папку, передай путь к ней первым аргументом: `python3 scripts/lint_brain.py ../company-brain`.
+Прямой `pip install pyyaml` на современном Linux и macOS отвечает `externally-managed-environment`, поэтому нужно окружение `.venv`.
+
+Линтер печатает ошибки в виде `путь: сообщение`. Код возврата 0 значит, что ошибок нет. Код 1 значит, что ошибки есть. Чтобы проверить другую папку, передай путь к ней первым аргументом: `.venv/bin/python scripts/lint_brain.py ../company-brain`.
 
 Что проверяет линтер, описано в `RULES.md`.

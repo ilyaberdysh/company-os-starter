@@ -113,6 +113,15 @@ class LintBrainTest(unittest.TestCase):
         self.write("sales/playbook/call.md", note(body="Пиши sales" + chr(64) + "example.com\n\nКак проверить: нет.\n"))
         self.assertEqual(self.messages(), [])
 
+    def test_people_domain_email_passes(self):
+        self.write("people.yaml", PEOPLE.replace("anna" + chr(64) + "example.com", "anna" + chr(64) + "company.test"))
+        self.write("sales/playbook/call.md", note(body="Пиши sales" + chr(64) + "company.test\n\nКак проверить: нет.\n"))
+        self.assertEqual(self.messages(), [])
+
+    def test_company_os_plan_in_root_is_not_a_note(self):
+        self.write("company-os-plan.md", "# План Company OS\n")
+        self.assertEqual(self.messages(), [])
+
     def test_phone_fails(self):
         self.write("sales/playbook/call.md", note(body="Звони +7 900 000 00 00\n\nКак проверить: нет.\n"))
         self.assertTrue(any("похоже на телефон" in m for m in self.messages()))

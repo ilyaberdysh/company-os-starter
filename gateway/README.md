@@ -66,7 +66,7 @@ flowchart LR
 
 ## Запуск локально
 
-Нужны Node.js 24 и git.
+Нужны Node.js 24 и git. Команды ниже идут из папки `gateway/` клона этого репозитория. Если вы скопировали `gateway/` в свой репозиторий, папки `../templates/` там нет: в `BRAIN_DIR` и `SKILLS_DIR` укажите клоны своей базы знаний и репозитория скиллов.
 
 ```bash
 npm ci
@@ -77,11 +77,18 @@ npm run build
 cp -r ../templates/brain /tmp/demo-brain && git -C /tmp/demo-brain init -q -b main && git -C /tmp/demo-brain add . && git -C /tmp/demo-brain commit -qm init
 cp -r ../templates/skills /tmp/demo-skills && git -C /tmp/demo-skills init -q -b main && git -C /tmp/demo-skills add . && git -C /tmp/demo-skills commit -qm init
 
+# Терминал 1: шлюз остаётся запущенным
 BRAIN_DIR=/tmp/demo-brain SKILLS_DIR=/tmp/demo-skills DB_PATH=/tmp/demo-gateway.db npm start
+
+# Терминал 2: токен печатается один раз, используйте имя человека из people.yaml базы
 BRAIN_DIR=/tmp/demo-brain DB_PATH=/tmp/demo-gateway.db node dist/cli.js token issue anna --days 1
 ```
 
-Проверка: `claude mcp add --transport http --header "Authorization: Bearer <токен>" company-os http://localhost:3000/mcp`, затем попросите агента вызвать `whoami`. Не вставляйте токен в чат с агентом: введите команду в терминале сами.
+Без `SSO_CLIENT_ID` и `SSO_CLIENT_SECRET` вход через OAuth выключен: работают только личные токены, а `/.well-known/oauth-authorization-server` отвечает 404.
+
+Проверка без клиента: `curl -s localhost:3000/v1/tools/whoami -H "Authorization: Bearer <токен>" -H 'content-type: application/json' -d '{}'`. Остальные инструменты вызываются так же, по имени: `/v1/tools/brain_search`, `/v1/tools/brain_read`.
+
+Проверка в клиенте: `claude mcp add --transport http company-os http://localhost:3000/mcp --header "Authorization: Bearer <токен>"`, затем попросите агента вызвать `whoami`. Имя и адрес идут до `--header`, потому что `--header` принимает список значений и забирает следом идущие аргументы. Не вставляйте токен в чат с агентом: введите команду в терминале сами.
 
 ## Запуск на сервере
 
@@ -95,7 +102,7 @@ BRAIN_DIR=/tmp/demo-brain DB_PATH=/tmp/demo-gateway.db node dist/cli.js token is
 
 ## Команды администратора
 
-Команды запускаются на сервере, рядом с базой шлюза:
+Команды запускаются на сервере, рядом с базой шлюза. В Docker: `docker exec <контейнер> node dist/cli.js ...`. На PaaS: терминал приложения в панели хостинга. Команда `token issue` читает `people.yaml` из рабочей копии базы и перед выпуском забирает свежий коммит из git:
 
 ```bash
 node dist/cli.js token issue <id> --days 90 --label "ноутбук"   # токен печатается один раз
