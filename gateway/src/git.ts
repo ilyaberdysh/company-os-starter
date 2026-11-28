@@ -50,6 +50,13 @@ export class GitRepo {
     await this.git(["reset", "--quiet", "--hard", `origin/${this.opts.branch}`]);
   }
 
+  /** Для CLI: забирает удалённую ветку без reset. Коммит шлюза, который ещё не ушёл в push, не теряется. */
+  async fastForward(): Promise<void> {
+    if (!this.opts.url) return;
+    await this.git(["fetch", "--quiet", "origin", this.opts.branch]);
+    await this.git(["merge", "--quiet", "--ff-only", `origin/${this.opts.branch}`]);
+  }
+
   head(): Promise<string> {
     return this.git(["rev-parse", "HEAD"]);
   }
