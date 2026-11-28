@@ -1,0 +1,46 @@
+# Пример изоляции облачного агента: у агента нет выхода в интернет, кроме двух адресов внутри сети и API модели через прокси.
+# Секреты не лежат в файле: значения задаёт хостинг или оболочка, здесь только имена переменных.
+# Адреса, роль и токен агента: agents/README.md, раздел «Список разрешённых адресов».
+name: company-os-agent
+
+services:
+  gateway:
+    build: ../../gateway
+    environment: [PUBLIC_URL, BRAIN_GIT_URL, SKILLS_GIT_URL, GIT_TOKEN, APPROVAL_SECRET, COMMIT_NAME, COMMIT_EMAIL]
+    volumes: [gateway-data:/data]
+    networks: [agent-net, default]
+
+  signer:
+    build: .
+    command: ["node", "signer.mjs"]
+    environment:
+      GATEWAY_URL: http://gateway:3000
+      GATEWAY_TOKEN: ${SIGNER_GATEWAY_TOKEN}
+      APPROVAL_SECRET: ${APPROVAL_SECRET}
+      SIGNER_TOKEN: ${SIGNER_TOKEN}
+    networks: [agent-net]
+
+  egress:
+    build: ./egress
+    networks: [agent-net, default]
+
+  agent:
+    build: .
+    environment:
+      GATEWAY_URL: http://gateway:3000
+      GATEWAY_TOKEN: ${AGENT_GATEWAY_TOKEN}
+      SIGNER_URL: http://signer:8080
+      SIGNER_TOKEN: ${SIGNER_TOKEN}
+      TASK_PATH: ${TASK_PATH}
+      TASK_INSTRUCTION: ${TASK_INSTRUCTION}
+      HTTPS_PROXY: http://egress:8888
+      NODE_USE_ENV_PROXY: "1"
+      NO_PROXY: gateway,signer
+    networks: [agent-net]
+
+networks:
+  agent-net:
+    internal: true
+
+volumes:
+  gateway-data:
