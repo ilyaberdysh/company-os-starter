@@ -41,6 +41,10 @@ export const PEOPLE = `people:
   - id: help-writer
     name: Агент справки
     kind: service
+    description: Готовит правки публичной справки.
+    owner: Вера Орлова
+    runs: контейнер на хостинге компании
+    code_paths: [agents/help-writer, prompts/help-writer.md]
     groups: [support]
     write: [support/public]
     tools: [brain_search, brain_read, brain_write]

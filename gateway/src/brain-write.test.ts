@@ -123,3 +123,73 @@ describe("brain_write for service roles", () => {
     await rejects(write("help-writer", { path: "support/internal/x.md", action: "create", fields: { title: "X", access: ["support"], owner: "vera" }, body: "Текст.\n\nКак проверить: никак." }), "forbidden", /outside/);
   });
 });
+
+describe("brain_write with edits: one preview, one code, one commit", () => {
+  const SECOND = "product/features/export.md";
+  const body = "Один клиент держит до 8 активных бронирований.\n\nКак проверить: откройте настройки тарифа.";
+  const fresh = { action: "create" as const, path: SECOND, fields: { title: "Экспорт", access: ["team"], owner: "anna" }, body: "Экспорт работает в CSV.\n\nКак проверить: нажмите «Экспорт»." };
+  const batch = (extra: Partial<WriteArgs> = {}): Partial<WriteArgs> => ({ path: undefined, edits: [{ path: PATH, body }, fresh], comment: "лимит и экспорт", ...extra });
+
+  it("returns one summary and one code for all edits and writes them in one commit", async () => {
+    gateway = await startGateway();
+    const commits = gitLog(gateway.brainDir).length;
+    const preview = (await write("boris", batch())) as Record<string, unknown>;
+    expect(preview.status).toBe("preview");
+    expect(String(preview.summary)).toContain("Правок: 2");
+    expect(String(preview.summary)).toContain(PATH);
+    expect(String(preview.summary)).toContain(SECOND);
+    expect(preview.edits).toEqual([{ action: "update", path: PATH }, { action: "create", path: SECOND }]);
+    expect(String(preview.next)).toContain("Применить все 2?");
+    expect(gitLog(gateway.brainDir)).toHaveLength(commits);
+
+    const applied = (await write("boris", batch({ confirm: code(preview) }))) as Record<string, unknown>;
+    expect(applied.status).toBe("applied");
+    expect(gitLog(gateway.brainDir)).toHaveLength(commits + 1);
+    expect(readFileSync(join(gateway.brainDir, PATH), "utf8")).toContain("до 8 активных");
+    expect(readFileSync(join(gateway.brainDir, SECOND), "utf8")).toContain("Экспорт работает");
+    const message = gitLog(gateway.brainDir, "%B").join("\n");
+    expect(message).toContain("brain: 2 edits");
+    expect(message).toMatch(/Confirmed-by: person, confirm code after preview \(2 edits/);
+    await rejects(write("boris", batch({ confirm: code(preview) })), "invalid_input", /nothing changes/);
+  });
+
+  it("refuses the code for another set of edits and writes nothing", async () => {
+    gateway = await startGateway();
+    const preview = await write("boris", batch());
+    const commits = gitLog(gateway.brainDir).length;
+    await rejects(write("boris", { ...batch({ confirm: code(preview) }), edits: [{ path: PATH, body }] }), "forbidden", /another change/);
+    await rejects(write("boris", { ...batch({ confirm: code(preview) }), edits: [{ path: PATH, body: body + " Ещё." }, fresh] }), "forbidden", /another change/);
+    expect(gitLog(gateway.brainDir)).toHaveLength(commits);
+  });
+
+  it("writes nothing when one of the notes changed after the preview", async () => {
+    gateway = await startGateway();
+    const preview = await write("boris", batch());
+    writeFileSync(join(gateway.brainDir, PATH), readFileSync(join(gateway.brainDir, PATH), "utf8") + "\nПравка руками.\n");
+    await rejects(write("boris", batch({ confirm: code(preview) })), "conflict");
+    expect(() => readFileSync(join(gateway.brainDir, SECOND), "utf8")).toThrow();
+  });
+
+  it("checks every edit before it gives a code", async () => {
+    gateway = await startGateway();
+    await rejects(write("boris", batch({ edits: [{ path: PATH, body }, { ...fresh, path: "finance/budget/x.md" }] })), "forbidden", /outside your write folders/);
+    await rejects(write("boris", batch({ edits: [{ path: PATH, body }, { path: PATH, body: body + " Ещё." }] })), "invalid_input", /passed twice/);
+    await rejects(write("boris", batch({ edits: [] })), "invalid_input", /from 1 to 20/);
+    await rejects(write("boris", { ...batch(), path: PATH }), "invalid_input", /either the fields of one edit/);
+    const tooMany = Array.from({ length: 21 }, (_, i) => ({ ...fresh, path: `product/features/n${i}.md` }));
+    await rejects(write("boris", batch({ edits: tooMany })), "invalid_input", /from 1 to 20/);
+  });
+
+  it("dry_run checks all edits and returns their texts without a code", async () => {
+    gateway = await startGateway();
+    const result = (await write("boris", batch({ dry_run: true }))) as { status: string; edits: Array<{ path: string; text: string }> };
+    expect(result.status).toBe("checked");
+    expect(result.edits.map((e) => e.path)).toEqual([PATH, SECOND]);
+    expect(result.edits[1]!.text).toContain("Экспорт работает");
+  });
+
+  it("is not for service roles: they write one note per call", async () => {
+    gateway = await startGateway();
+    await rejects(write("import-bot", batch({ edits: [{ ...fresh, path: "product/catalog/a.md" }] })), "invalid_input", /one note per call/);
+  });
+});

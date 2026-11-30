@@ -6,7 +6,7 @@ import { readLabels, type Person } from "./people.js";
 /**
  * Скиллы отделов из репозитория скиллов: skills/<отдел>/<скилл>/SKILL.md и файлы рядом.
  * Кто видит: skills/common видят все. skills/<отдел> видят те, у кого группа <отдел> или <отдел> в reads.
- * AGENTS.md в корне репозитория — правила для агента. Шлюз отдаёт их в instructions MCP.
+ * AGENTS.md в корне репозитория — правила для агента. Агент читает их через open("AGENTS.md"), главные правила стоят в instructions MCP (instructions.ts).
  */
 
 export interface Skill {
@@ -70,7 +70,7 @@ export class Skills {
 
   async read(person: Person, name: string, file = "SKILL.md") {
     const skill = (await this.all()).find((s) => s.name === name);
-    if (!skill || !canSee(person, skill.department) || !skill.files.includes(file)) throw new ToolError("not_found", "skill or file not found or no access. skill_list shows your skills");
+    if (!skill || !canSee(person, skill.department) || !skill.files.includes(file)) throw new ToolError("not_found", "skill or file not found or no access. open(\"skills/\") shows your skills");
     return { skill: skill.name, file, files: skill.files, content: (await this.repo.read(`skills/${skill.name}/${file}`)) ?? "" };
   }
 

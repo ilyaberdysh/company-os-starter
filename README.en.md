@@ -35,22 +35,24 @@ The agent asks questions about your company and builds the system in stages. You
 A request goes like this:
 
 1. An employee gives a task to the agent in their client.
-2. The agent gets the rules and the skill catalog for its role from the gateway. If a skill fits, the agent reads it.
+2. The agent gets the rules, the skill catalog for its role and six tools from the gateway. If a skill fits, the agent opens it through `open`. The other tools are called through `run`.
 3. The agent searches the knowledge base through the gateway. The gateway returns only the notes that the role can read.
 4. If the agent needs a CRM or another service, it calls a gateway tool. The gateway adds the key and returns the needed fields.
-5. If the agent wants to save new knowledge, the gateway shows a summary. The write happens after a person says "yes".
+5. If the agent wants to save new knowledge, the gateway shows one summary for all edits of the call and issues one code. The write happens as one commit after a person says "yes".
 
 ## What is inside
 
 | Folder | Contents |
 | --- | --- |
 | [AGENTS.md](AGENTS.md) | Guide for the agent: an interview and six stages with checks |
-| [gateway/](gateway/) | Working gateway: MCP over HTTP, SSO and tokens, roles, writes that need approval, skills, call log, adapter example. Tests and a Dockerfile |
+| [gateway/](gateway/) | Working gateway: MCP over HTTP (six tools, the rest through `run`), SSO and tokens, roles, writes with one confirmation, skills, call log, agent shelf, adapter example. Tests and a Dockerfile |
 | [gateway/dev/](gateway/dev/) | Local OIDC mock: test sign-in without Google |
 | [templates/brain/](templates/brain/) | Knowledge base template: rules, roles, people, note schema, linter, example department notes |
 | [templates/skills/](templates/skills/) | Skills repository template: rules for the agent and three example skills |
 | [agents/](agents/) | Cloud agents: connection, writes without a person through an observer, example code and a network with an allowlist |
-| [docs/connect-clients.md](docs/connect-clients.md) | How to connect Claude, ChatGPT, Claude Code and Codex |
+| [docs/connect-clients.md](docs/connect-clients.md) | How to connect: one sign-in path for employees (the Claude connector, four steps), other clients for developers |
+| [docs/context-map.md](docs/context-map.md) | Context map: what the agent gets from the gateway, limits and sizes |
+| [docs/deploy.md](docs/deploy.md) | Deploy: auto-deploy on a push webhook from the platform's GitHub App, no GitHub Actions |
 
 ## Build stages
 
@@ -82,7 +84,7 @@ Stages 0–2 are enough for a first evening. You run the gateway locally and con
 - Service keys exist only in the gateway environment. They are not in repositories, skills or chats.
 - The agent never asks you to paste a secret in the chat. A person enters secrets in the hosting panel or in a terminal.
 - Only a PR can delete or rename a note.
-- The write confirmation code prevents accidental writes. It does not prove that a person said "yes", because the model sees the code. For writes without a person, use the signature of a trusted code. See [agents/observer-pattern.md](agents/observer-pattern.md).
+- The write confirmation code prevents accidental writes. It does not prove that a person said "yes", because the model sees the code. The code lives 10 minutes, works once and is bound to the author, the file, the file version and the edit. For writes without a person, use the signature of a trusted code. See [agents/observer-pattern.md](agents/observer-pattern.md).
 
 ## License
 
