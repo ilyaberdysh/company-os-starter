@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
 /**
- * Локальная база шлюза (SQLite): токены, OAuth, коды подтверждения записи и журнал вызовов.
+ * Локальная база шлюза (SQLite): токены, OAuth, веб-сессии полки, коды подтверждения записи и журнал вызовов.
  * В базе лежат только хэши токенов и кодов. Тексты заметок и коды в журнал не попадают.
  */
 export function openDb(path: string): DatabaseSync {
@@ -57,14 +57,27 @@ export function openDb(path: string): DatabaseSync {
       expires_at TEXT NOT NULL,
       used_at TEXT
     );
-    CREATE TABLE IF NOT EXISTS write_confirmations (
+    DROP TABLE IF EXISTS write_confirmations;
+    CREATE TABLE IF NOT EXISTS confirmations (
       code_hash TEXT PRIMARY KEY,
       person_id TEXT NOT NULL,
-      path TEXT NOT NULL,
-      base_hash TEXT NOT NULL,
-      change_hash TEXT NOT NULL,
+      items TEXT NOT NULL,
+      created_at TEXT NOT NULL,
       expires_at TEXT NOT NULL,
       used_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS web_logins (
+      state_hash TEXT PRIMARY KEY,
+      binder_hash TEXT NOT NULL,
+      nonce TEXT NOT NULL,
+      verifier TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS web_sessions (
+      token_hash TEXT PRIMARY KEY,
+      person_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS calls (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -114,4 +127,24 @@ export function recentCalls(db: DatabaseSync, limit: number, personId?: string) 
   const sql = "SELECT ts, person_id, kind, tool, params, status, error_code, duration_ms FROM calls";
   const rows = (personId ? db.prepare(sql + " WHERE person_id = ? ORDER BY id DESC LIMIT ?").all(personId, limit) : db.prepare(sql + " ORDER BY id DESC LIMIT ?").all(limit)) as Array<Record<string, unknown>>;
   return rows.map((r) => ({ ...r, params: JSON.parse(String(r.params)) as unknown }));
+}
+
+export interface AgentActivity {
+  calls: number;
+  errors: number;
+  lastCallAt: string | null;
+  byTool: Array<{ tool: string; calls: number }>;
+}
+
+/** Работа роли за days дней из журнала: вызовы, ошибки, последний вызов, вызовы по инструментам. Параметров и текстов ошибок здесь нет. */
+export function agentActivity(db: DatabaseSync, personId: string, days: number, now = Date.now()): AgentActivity {
+  const since = new Date(now - days * 86_400_000).toISOString();
+  const total = db.prepare("SELECT COUNT(*) AS calls, COALESCE(SUM(status = 'error'), 0) AS errors, MAX(ts) AS last FROM calls WHERE person_id = ? AND ts >= ?").get(personId, since) as { calls: number; errors: number; last: string | null };
+  const byTool = db.prepare("SELECT tool, COUNT(*) AS calls FROM calls WHERE person_id = ? AND ts >= ? GROUP BY tool ORDER BY calls DESC, tool LIMIT 10").all(personId, since) as Array<{ tool: string; calls: number }>;
+  return { calls: total.calls, errors: total.errors, lastCallAt: total.last, byTool };
+}
+
+/** Последние вызовы роли без параметров и без текста ошибки: в них бывают данные клиентов. */
+export function agentCalls(db: DatabaseSync, personId: string, limit = 10) {
+  return db.prepare("SELECT ts, tool, status, error_code, duration_ms FROM calls WHERE person_id = ? ORDER BY id DESC LIMIT ?").all(personId, limit) as Array<{ ts: string; tool: string; status: string; error_code: string | null; duration_ms: number }>;
 }

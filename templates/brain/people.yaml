@@ -39,3 +39,7 @@ people:
     write: [support/public]   # зоны записи сервисной роли (людям зоны задаёт roles.yaml)
     write_mode: approval      # approval (по умолчанию): запись только с подписью доверенного кода. direct: без подписи
     tools: [brain_search, brain_read, brain_write]
+    description: готовит правки публичной справки   # для полки агентов (страница /agents шлюза)
+    owner: Вера Орлова                              # кто отвечает за агента
+    runs: контейнер на хостинге компании            # где работает
+    code_paths: [agents/help-writer]                # пути кода и промптов агента для блока «Последние изменения»

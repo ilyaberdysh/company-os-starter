@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { issueToken, revokePerson, revokeToken } from "./tokens.js";
 import { json, startGateway, text } from "./test-util.js";
@@ -36,7 +39,7 @@ describe("access to the gateway", () => {
     expect((await post(gateway.url)).headers.get("www-authenticate")).toMatch(/resource_metadata=".*\/\.well-known\/oauth-protected-resource\/mcp"/);
   });
 
-  it("shows each role only its tools", async () => {
+  it("shows a person six tools and each role only its own operations through run", async () => {
     gateway = await startGateway();
     const names = async (id: string) => {
       const client = await gateway!.connect(issueToken(gateway!.db, id, 1).token);
@@ -44,12 +47,35 @@ describe("access to the gateway", () => {
       await client.close();
       return list;
     };
-    const base = ["brain_read", "brain_search", "brain_write", "skill_list", "skill_read", "whoami"];
-    expect(await names("vera")).toEqual([...base, "crm_deal"].sort());
-    expect(await names("boris")).toEqual([...base, "crm_deal"].sort());
-    expect(await names("anna")).toEqual([...base, "calls_recent"].sort());
+    const six = ["brain_read", "brain_search", "brain_write", "open", "run", "whoami"];
+    for (const id of ["vera", "boris", "anna"]) expect(await names(id)).toEqual(six);
     expect(await names("support-bot")).toEqual(["brain_read", "brain_search", "crm_deal", "whoami"]);
     expect(await names("help-writer")).toEqual(["brain_read", "brain_search", "brain_write", "whoami"]);
+    const operations = async (id: string) => {
+      const client = await gateway!.connect(issueToken(gateway!.db, id, 1).token);
+      const run = (await client.listTools()).tools.find((t) => t.name === "run")!;
+      await client.close();
+      return [...(run.description ?? "").matchAll(/^- (\w+):/gm)].map((m) => m[1]);
+    };
+    expect(await operations("vera")).toEqual(["crm_deal"]);
+    expect(await operations("anna")).toEqual(["calls_recent"]);
+  });
+
+  it("calls an operation through run, explains it with help and refuses an operation outside the role", async () => {
+    const fakeFetch = (async () => new Response(JSON.stringify({ id: "D-1", title: "Сделка", stage: "demo", contact_phone: "+7 900 000-00-00" }), { status: 200 })) as typeof fetch;
+    gateway = await startGateway({ crmBaseUrl: "https://crm.example.com/api", crmApiKey: "crm-key-for-tests" }, fakeFetch);
+    const vera = await gateway.connect(issueToken(gateway.db, "vera", 1).token);
+    expect(json(await vera.callTool({ name: "run", arguments: { tool: "crm_deal", args: { deal_id: "D-1" } } }))).toEqual({ id: "D-1", title: "Сделка", stage: "demo" });
+    expect(json(await vera.callTool({ name: "run", arguments: { tool: "crm_deal", args: '{"deal_id":"D-1"}' } })).id).toBe("D-1");
+    const help = text(await vera.callTool({ name: "run", arguments: { tool: "help", args: { name: "crm_deal" } } }));
+    expect(help).toContain("deal_id");
+    expect(text(await vera.callTool({ name: "run", arguments: { tool: "help" } }))).toContain("tools/crm_deal");
+    const refused = await vera.callTool({ name: "run", arguments: { tool: "calls_recent", args: {} } });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toMatch(/not found or no access/);
+    const rows = gateway.db.prepare("SELECT tool, status FROM calls WHERE person_id = 'vera' ORDER BY id").all() as Array<Record<string, string>>;
+    expect(rows.map((r) => [r.tool, r.status])).toEqual([["crm_deal", "ok"], ["crm_deal", "ok"], ["help", "ok"], ["help", "ok"], ["run", "error"]]);
+    await vera.close();
   });
 
   it("refuses a REST call to a tool outside the role with 403", async () => {
@@ -58,7 +84,7 @@ describe("access to the gateway", () => {
       fetch(new URL(`/v1/tools/${tool}`, gateway!.base), { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
     const bot = issueToken(gateway.db, "support-bot", 1).token;
     expect((await call(bot, "calls_recent", {})).status).toBe(403);
-    expect((await call(bot, "skill_list", {})).status).toBe(403);
+    expect((await call(bot, "open", {})).status).toBe(403);
     const found = await call(bot, "brain_search", { query: "пароль" });
     expect(found.status).toBe(200);
     expect(((await found.json()) as Array<{ path: string }>).map((r) => r.path)).toEqual(["support/public/reset-password.md"]);
@@ -86,19 +112,57 @@ describe("reading by labels", () => {
 });
 
 describe("skills and instructions", () => {
-  it("sends AGENTS.md and the skill catalog of the role in instructions", async () => {
+  it("sends the skill rule, the write rule and the skill catalog of the role in instructions", async () => {
     gateway = await startGateway();
     const client = await gateway.connect(issueToken(gateway.db, "vera", 1).token);
     const instructions = client.getInstructions() ?? "";
-    expect(instructions).toContain("Работай только через инструменты шлюза");
+    expect(instructions.indexOf("каталогом скиллов")).toBeLessThan(instructions.indexOf("common/brain-note"));
+    expect(instructions.indexOf("confirm")).toBeLessThan(instructions.indexOf("common/brain-note"));
     expect(instructions).toContain("common/brain-note");
     expect(instructions).toContain("support/triage");
     expect(instructions).not.toContain("sales/call-prep");
-    const own = json(await client.callTool({ name: "skill_read", arguments: { skill: "support/triage" } }));
-    expect(String(own.content)).toContain("Разбор обращения");
-    const other = await client.callTool({ name: "skill_read", arguments: { skill: "sales/call-prep" } });
-    expect(other.isError).toBe(true);
     await client.close();
+  });
+
+  it("keeps instructions within 2000 characters however many skills there are", async () => {
+    gateway = await startGateway();
+    const many = Array.from({ length: 60 }, (_, i) => `skills/common/skill-number-${i}/SKILL.md`);
+    for (const path of many) {
+      mkdirSync(dirname(join(gateway.config.skillsDir!, path)), { recursive: true });
+      writeFileSync(join(gateway.config.skillsDir!, path), `---\nname: x\ndescription: Используй, когда нужно сделать задачу номер ${path.length}, подробно и по шагам, с проверкой результата в конце работы.\nowner: anna\n---\n`);
+    }
+    execFileSync("git", ["-C", gateway.config.skillsDir!, "add", "."]);
+    execFileSync("git", ["-C", gateway.config.skillsDir!, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "many"]);
+    const client = await gateway.connect(issueToken(gateway.db, "vera", 1).token);
+    const instructions = client.getInstructions() ?? "";
+    expect(instructions.length).toBeLessThanOrEqual(2000);
+    expect(instructions).toMatch(/…ещё \d+: open\("skills\/"\)/);
+    const open = (await client.listTools()).tools.find((t) => t.name === "open")!;
+    expect(open.description!.length).toBeLessThanOrEqual(2048);
+    expect(open.description).toContain("common/skill-number-0");
+    await client.close();
+  });
+
+  it("names the skills of the person in the description of open and opens only the visible ones", async () => {
+    gateway = await startGateway();
+    const client = await gateway.connect(issueToken(gateway.db, "vera", 1).token);
+    const open = (await client.listTools()).tools.find((t) => t.name === "open")!;
+    expect(open.description).toMatch(/^Первый шаг любой рабочей задачи/);
+    expect(open.description).toContain("support/triage");
+    expect(open.description).not.toContain("sales/call-prep");
+    const callOpen = async (path: string) => client.callTool({ name: "open", arguments: { path } });
+    expect(text(await callOpen(""))).toContain("skills/ — скиллы по вашей роли: 2");
+    expect(text(await callOpen("skills/"))).toContain("support/triage");
+    expect(text(await callOpen("skills/support/triage"))).toContain("Разбор обращения");
+    expect(text(await callOpen("AGENTS.md"))).toContain("Работай только через инструменты шлюза");
+    for (const path of ["skills/sales/call-prep", "skills/sales", "skills/support/triage/nothing.md", "skills/../people.yaml"]) {
+      const refused = await callOpen(path);
+      expect(refused.isError, path).toBe(true);
+    }
+    const boris = await gateway.connect(issueToken(gateway.db, "boris", 1).token);
+    expect(text(await boris.callTool({ name: "open", arguments: { path: "skills/sales/call-prep/references/questions.md" } }))).toContain("Вопросы для звонка");
+    await client.close();
+    await boris.close();
   });
 
   it("gives no instructions to service roles", async () => {
@@ -132,7 +196,7 @@ describe("audit log", () => {
     expect(all).not.toContain("Секретный текст");
     expect(all).not.toContain(String(preview.confirm_code));
     const admin = await gateway.connect(issueToken(gateway.db, "anna", 1).token);
-    const recent = JSON.parse(text(await admin.callTool({ name: "calls_recent", arguments: { person: "boris", limit: 2 } }))) as Array<{ tool: string }>;
+    const recent = JSON.parse(text(await admin.callTool({ name: "run", arguments: { tool: "calls_recent", args: { person: "boris", limit: 2 } } }))) as Array<{ tool: string }>;
     expect(recent.map((r) => r.tool)).toEqual(["brain_read", "brain_write"]);
     await client.close();
     await admin.close();
@@ -148,7 +212,7 @@ describe("adapter example: crm_deal", () => {
     }) as typeof fetch;
     gateway = await startGateway({ crmBaseUrl: "https://crm.example.com/api", crmApiKey: "crm-key-for-tests" }, fakeFetch);
     const client = await gateway.connect(issueToken(gateway.db, "boris", 1).token);
-    const deal = json(await client.callTool({ name: "crm_deal", arguments: { deal_id: "D-42" } }));
+    const deal = json(await client.callTool({ name: "run", arguments: { tool: "crm_deal", args: { deal_id: "D-42" } } }));
     expect(deal).toEqual({ id: "D-42", title: "Сеть кофеен", stage: "demo", amount: 120000, currency: "RUB", owner: "boris" });
     expect(seen).toEqual([{ url: "https://crm.example.com/api/deals/D-42", auth: "Bearer crm-key-for-tests" }]);
     expect(JSON.stringify(gateway.db.prepare("SELECT * FROM calls").all())).not.toContain("crm-key-for-tests");
@@ -158,7 +222,7 @@ describe("adapter example: crm_deal", () => {
   it("answers not_configured without a key", async () => {
     gateway = await startGateway();
     const client = await gateway.connect(issueToken(gateway.db, "boris", 1).token);
-    const result = await client.callTool({ name: "crm_deal", arguments: { deal_id: "D-42" } });
+    const result = await client.callTool({ name: "run", arguments: { tool: "crm_deal", args: { deal_id: "D-42" } } });
     expect(result.isError).toBe(true);
     expect(text(result)).toMatch(/CRM is not connected/);
     await client.close();

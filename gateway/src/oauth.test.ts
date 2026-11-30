@@ -71,7 +71,7 @@ describe("OAuth for MCP clients", () => {
     expect(tokenRes.status).toBe(200);
     const tokens = (await tokenRes.json()) as { access_token: string; refresh_token: string };
     const client = await g.connect(tokens.access_token);
-    expect((await client.listTools()).tools.map((t) => t.name)).toContain("crm_deal");
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain("run");
     await client.close();
 
     expect((await fetch(new URL("/oauth/token", g.base), { method: "POST", body: new URLSearchParams(form) })).status).toBe(400);

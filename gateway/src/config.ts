@@ -39,6 +39,9 @@ export interface Config {
   serviceRateLimitPerMinute: number;
   /** Ключ подписи разрешений на запись для сервисных ролей с write_mode: approval. Не короче 32 символов. */
   approvalSecret?: string;
+  /** Полка агентов: репозиторий owner/name с кодом агентов и токен только для чтения. Без них блок «Последние изменения» пишет «история не подключена». */
+  agentHistoryRepo?: string;
+  agentHistoryToken?: string;
   crmBaseUrl?: string;
   crmApiKey?: string;
 }
@@ -77,6 +80,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!authUrl || !tokenUrl) throw new Error("SSO_AUTH_URL and SSO_TOKEN_URL are required when SSO_ISSUER is not Google");
   const approvalSecret = optional(env.APPROVAL_SECRET);
   if (approvalSecret && approvalSecret.length < 32) throw new Error("APPROVAL_SECRET must be at least 32 characters");
+  const agentHistoryRepo = optional(env.AGENT_HISTORY_REPO);
+  if (agentHistoryRepo && !/^[\w.-]+\/[\w.-]+$/.test(agentHistoryRepo)) throw new Error("AGENT_HISTORY_REPO must look like owner/name");
   const crmBaseUrl = optional(env.CRM_BASE_URL);
   if (crmBaseUrl) checkUrl("CRM_BASE_URL", crmBaseUrl, false);
   return {
@@ -98,6 +103,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     humanRateLimitPerMinute: int(env, "HUMAN_RATE_LIMIT_PER_MINUTE", 120),
     serviceRateLimitPerMinute: int(env, "SERVICE_RATE_LIMIT_PER_MINUTE", 600),
     approvalSecret,
+    agentHistoryRepo,
+    agentHistoryToken: optional(env.AGENT_HISTORY_TOKEN),
     crmBaseUrl,
     crmApiKey: optional(env.CRM_API_KEY),
   };

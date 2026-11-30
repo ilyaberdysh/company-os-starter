@@ -76,18 +76,20 @@ export class GitRepo {
   }
 
   /**
-   * Записывает один файл одним коммитом. Записи идут по очереди.
-   * before — текст файла, который видел предпросмотр (undefined — файла не было). Файл изменился: conflict, ничего не пишется.
+   * Записывает один или несколько файлов одним коммитом. Записи идут по очереди.
+   * before у каждого файла — текст, который видел предпросмотр (undefined — файла не было). Файл изменился: conflict, ничего не пишется.
    * Push отклонён: локальная копия сбрасывается на удалённую, ошибка conflict.
    */
-  commit(path: string, content: string, before: string | undefined, message: string): Promise<string> {
+  commit(changes: Array<{ path: string; content: string; before: string | undefined }>, message: string): Promise<string> {
     const next = this.queue.then(async () => {
       await this.refresh(true);
-      if ((await this.read(path)) !== before) throw new ToolError("conflict", "the note changed after the preview: make a new preview");
-      const file = join(this.dir, path);
-      await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, content, "utf8");
-      await this.git(["add", "--", path]);
+      for (const change of changes) if ((await this.read(change.path)) !== change.before) throw new ToolError("conflict", `${change.path} changed after the preview: make a new preview`);
+      for (const change of changes) {
+        const file = join(this.dir, change.path);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, change.content, "utf8");
+      }
+      await this.git(["add", "--", ...changes.map((c) => c.path)]);
       const author = this.opts.author ?? { name: "Company OS Gateway", email: "gateway@example.com" };
       await this.git(["-c", `user.name=${author.name}`, "-c", `user.email=${author.email}`, "commit", "--quiet", "-m", message]);
       if (this.opts.url) {

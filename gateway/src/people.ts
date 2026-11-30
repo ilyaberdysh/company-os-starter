@@ -26,6 +26,10 @@ const personSchema = z
     /** Только для сервисной роли: approval — запись только с подписью доверенного кода, direct — без подписи. */
     write_mode: z.enum(["approval", "direct"]).optional(),
     description: z.string().optional(),
+    /** Только для сервисной роли, для полки агентов: кто отвечает, где работает, пути кода и промптов в репозитории AGENT_HISTORY_REPO. */
+    owner: z.string().optional(),
+    runs: z.string().optional(),
+    code_paths: z.array(z.string().min(1)).max(10).optional(),
   })
   .strict()
   .refine((p) => p.kind === "service" || p.write === undefined, { message: "write is only for kind: service (people get folders from roles.yaml)", path: ["write"] })

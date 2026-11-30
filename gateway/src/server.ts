@@ -7,20 +7,25 @@ import type { Brain } from "./brain.js";
 import type { Config } from "./config.js";
 import { logCall } from "./db.js";
 import { errorCode, HTTP_STATUS } from "./errors.js";
-import { serverInstructions } from "./instructions.js";
+import { openDescription, serverInstructions } from "./instructions.js";
 import { isOAuthAccessToken, oauthHandler, verifyOAuthAccess, wwwAuthenticate, canUseOAuth } from "./oauth.js";
 import type { Person } from "./people.js";
 import { RateLimiter } from "./rate-limit.js";
 import type { Skills } from "./skills.js";
 import { ssoEnabled } from "./sso.js";
 import { verifyToken, type TokenRecord } from "./tokens.js";
-import { tools, toolsFor, type ToolContext, type ToolDef, type ToolName } from "./tools.js";
+import { shelfHandler } from "./shelf.js";
+import { helpTool, LISTED_TOOLS, runDescription, runSchema, tools, toolsFor, type ToolContext, type ToolDef } from "./tools.js";
+import { webAuthHandler } from "./web-auth.js";
+import { ToolError } from "./errors.js";
 
 /**
  * HTTP-сервер шлюза:
  * - POST /mcp: MCP через Streamable HTTP, без сессий. Каждый запрос несёт токен: OAuth-доступ или личный токен.
+ *   Человек видит шесть инструментов (режим compact): whoami, brain_search, brain_read, brain_write, open и run. Остальное идёт через run.
+ *   Сервисная роль видит свои инструменты прямо.
  * - POST /v1/tools/<инструмент>: тот же инструмент без MCP, для скриптов и облачных агентов. Те же права, лимит и журнал.
- * - пути OAuth (oauth.ts) и GET /health.
+ * - пути OAuth (oauth.ts), вход людей на веб-страницы (web-auth.ts), полка агентов /agents (shelf.ts) и GET /health.
  * Каждый вызов проходит runTool: лимит токена, проверка параметров, запуск, строка журнала.
  */
 
@@ -41,9 +46,8 @@ type Outcome = { ok: true; result: unknown; text: string } | { ok: false; code: 
 
 const BODY_LIMIT = 1_000_000;
 
-async function runTool(deps: Deps, limiters: { human: RateLimiter; service: RateLimiter }, { person, token }: Caller, name: ToolName, args: unknown): Promise<Outcome> {
+async function runTool(deps: Deps, limiters: { human: RateLimiter; service: RateLimiter }, { person, token }: Caller, name: string, def: ToolDef, args: unknown): Promise<Outcome> {
   const started = Date.now();
-  const def = tools[name] as unknown as ToolDef;
   const service = person.kind === "service";
   const limited = (service ? limiters.service : limiters.human).take(token.id, started);
   let outcome: Outcome;
@@ -100,24 +104,60 @@ function authenticate(deps: Deps, req: IncomingMessage): Caller | undefined {
 
 const INSTRUCTIONS_METHODS = new Set(["initialize", "server/discover"]);
 
-async function buildMcp(deps: Deps, call: (caller: Caller, name: ToolName, args: unknown) => Promise<Outcome>, caller: Caller, withInstructions: boolean) {
-  const instructions = withInstructions ? await serverInstructions(caller.person, deps.skills) : undefined;
+type Call = (caller: Caller, name: string, def: ToolDef, args: unknown) => Promise<Outcome>;
+
+const asMcp = (outcome: Outcome) => (outcome.ok ? { content: [{ type: "text" as const, text: outcome.text }] } : { isError: true, content: [{ type: "text" as const, text: outcome.error }] });
+
+/**
+ * MCP-сервер для вызывающего. Человек видит в tools/list шесть инструментов: whoami, brain_search, brain_read, brain_write, open и run.
+ * Описание open начинается с имён скиллов человека: это канал, который доходит до модели в claude.ai, где instructions отбрасываются.
+ * run вызывает остальные инструменты роли, run({tool: "help"}) отдаёт описание и схему аргументов. Права, лимит и журнал те же, что у прямого вызова:
+ * run не пишет своей строки, вызов пишется строкой самого инструмента. Неизвестный или недоступный инструмент пишется строкой run с not_found.
+ * Сервисная роль получает свои инструменты прямо, без open и run, и без instructions.
+ */
+async function buildMcp(deps: Deps, call: Call, caller: Caller, withInstructions: boolean) {
+  const { person } = caller;
+  const instructions = withInstructions ? await serverInstructions(person, deps.skills) : undefined;
   const mcp = new McpServer({ name: "company-os-gateway", title: "Company OS", version: "0.1.0" }, instructions ? { instructions } : {});
-  for (const name of toolsFor(caller.person, deps.brain)) {
+  const available = toolsFor(person, deps.brain);
+  const listed = person.kind === "service" ? available : available.filter((name) => LISTED_TOOLS.includes(name));
+  const runAs = async (name: string, def: ToolDef, args: unknown) => asMcp(await call(caller, name, def, args));
+  for (const name of listed) {
     const def = tools[name] as unknown as ToolDef;
-    const handler = async (args: unknown) => {
-      const outcome = await call(caller, name, args);
-      return outcome.ok ? { content: [{ type: "text" as const, text: outcome.text }] } : { isError: true, content: [{ type: "text" as const, text: outcome.error }] };
-    };
-    mcp.registerTool(name, { description: def.description, inputSchema: z.object(def.schema) }, handler as never);
+    const description = name === "open" ? await openDescription(person, deps.skills, def.description) : def.description;
+    mcp.registerTool(name, { description, inputSchema: z.object(def.schema) }, ((args: unknown) => runAs(name, def, args)) as never);
   }
+  if (person.kind === "service") return mcp;
+  const run = async ({ tool, args }: { tool: string; args?: unknown }) => {
+    let parsed = args;
+    if (typeof args === "string") {
+      try {
+        parsed = JSON.parse(args);
+      } catch {}
+    }
+    if (tool === "help") return runAs("help", helpTool as unknown as ToolDef, parsed);
+    const name = available.find((n) => n === tool && n !== "open");
+    if (name) return runAs(name, tools[name] as unknown as ToolDef, parsed);
+    const reject: ToolDef = {
+      description: "",
+      schema: {},
+      run: async () => {
+        throw new ToolError("not_found", `run: tool ${tool} not found or no access. Available: ${available.filter((n) => n !== "open").join(", ")}; run({tool: "help"}) lists them`);
+      },
+    };
+    return runAs("run", reject, { tool });
+  };
+  mcp.registerTool("run", { description: runDescription(available.filter((name) => !LISTED_TOOLS.includes(name))), inputSchema: z.object(runSchema) }, run as never);
   return mcp;
 }
 
 export function createGateway(deps: Deps): Server {
   const limiters = { human: new RateLimiter(deps.config.humanRateLimitPerMinute), service: new RateLimiter(deps.config.serviceRateLimitPerMinute) };
-  const call = (caller: Caller, name: ToolName, args: unknown) => runTool(deps, limiters, caller, name, args);
-  const oauth = oauthHandler({ config: deps.config, db: deps.db, people: () => deps.brain.directory.people, fetchImpl: deps.fetchImpl });
+  const call: Call = (caller, name, def, args) => runTool(deps, limiters, caller, name, def, args);
+  const people = () => deps.brain.directory.people;
+  const oauth = oauthHandler({ config: deps.config, db: deps.db, people, fetchImpl: deps.fetchImpl });
+  const webAuth = webAuthHandler({ config: deps.config, db: deps.db, people, fetchImpl: deps.fetchImpl });
+  const shelf = shelfHandler({ config: deps.config, db: deps.db, people, fetchImpl: deps.fetchImpl, brain: deps.brain });
   const mcpHandler = toNodeHandler(
     createMcpHandler(({ authInfo }) => {
       const extra = authInfo?.extra as unknown as { caller: Caller; withInstructions: boolean };
@@ -129,7 +169,7 @@ export function createGateway(deps: Deps): Server {
     res.setHeader("x-content-type-options", "nosniff");
     try {
       const url = new URL(req.url ?? "/", "http://gateway");
-      if (await oauth(req, res, url)) return;
+      if ((await webAuth(req, res, url)) || (await shelf(req, res, url)) || (await oauth(req, res, url))) return;
       if (url.pathname === "/health") return send(res, 200, { status: "ok" });
       const restTool = /^\/v1\/tools\/([a-z_]+)$/.exec(url.pathname)?.[1];
       if (url.pathname !== "/mcp" && !restTool) return send(res, 404, { error: "not found" });
@@ -145,7 +185,7 @@ export function createGateway(deps: Deps): Server {
       if (restTool) {
         const name = toolsFor(caller.person, deps.brain).find((t) => t === restTool);
         if (!name) return send(res, 403, { error: "forbidden", message: `tool ${restTool} is not available for your role` });
-        const outcome = await call(caller, name, await readBody(req));
+        const outcome = await call(caller, name, tools[name] as unknown as ToolDef, await readBody(req));
         if (outcome.ok) return send(res, 200, outcome.result);
         return send(res, HTTP_STATUS[outcome.code] ?? 500, { error: outcome.code, message: outcome.error }, outcome.code === "rate_limited" && !outcome.ok && outcome.retryAfter ? { "retry-after": String(outcome.retryAfter) } : {});
       }
