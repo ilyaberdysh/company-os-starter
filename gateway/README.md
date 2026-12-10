@@ -136,7 +136,7 @@ BRAIN_DIR=/tmp/demo-brain DB_PATH=/tmp/demo-gateway.db node dist/cli.js token is
 
 ## Запуск на сервере
 
-Рекомендация по выкатке: автодеплой платформы по push-вебхуку из её GitHub App, без GitHub Actions. Описание: [../docs/deploy.md](../docs/deploy.md).
+Рекомендация по выкатке: автодеплой платформы по push-вебхуку из её GitHub App (проверки идут в CI, выкатка от него не зависит). Описание: [../docs/deploy.md](../docs/deploy.md).
 
 1. Соберите образ: `docker build -t company-os-gateway .`
 2. Подключите постоянный диск в `/data`. Там лежат база шлюза и рабочие копии репозиториев.
