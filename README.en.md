@@ -64,7 +64,7 @@ A request goes like this:
 | [agents/](agents/) | Cloud agents: connection, writes without a person through an observer, example code and a network with an allowlist |
 | [docs/connect-clients.md](docs/connect-clients.md) | How to connect: one sign-in path for employees (the Claude connector, four steps), other clients for developers |
 | [docs/context-map.md](docs/context-map.md) | Context map: what the agent gets from the gateway, limits and sizes |
-| [docs/deploy.md](docs/deploy.md) | Deploy: auto-deploy on a push webhook from the platform's GitHub App, no GitHub Actions |
+| [docs/deploy.md](docs/deploy.md) | Deploy: auto-deploy on a push webhook from the platform's GitHub App, checks in GitHub Actions |
 
 ## Build stages
 

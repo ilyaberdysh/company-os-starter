@@ -62,7 +62,7 @@ git clone https://github.com/ilyaberdysh/company-os-starter && cd company-os-sta
 | [agents/](agents/) | Облачные агенты: подключение, запись без человека через наблюдателя, пример кода и сети со списком разрешённых адресов |
 | [docs/connect-clients.md](docs/connect-clients.md) | Подключение: один вход для сотрудника (коннектор Claude, четыре шага), остальные клиенты для разработчиков |
 | [docs/context-map.md](docs/context-map.md) | Карта контекста: что агент получает от шлюза, лимиты и размеры |
-| [docs/deploy.md](docs/deploy.md) | Деплой: автодеплой по push-вебхуку из GitHub App платформы, без GitHub Actions |
+| [docs/deploy.md](docs/deploy.md) | Деплой: автодеплой по push-вебхуку из GitHub App платформы, проверки в GitHub Actions |
 
 ## Этапы сборки
 
