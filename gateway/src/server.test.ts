@@ -203,6 +203,32 @@ describe("audit log", () => {
   });
 });
 
+describe("audit log params", () => {
+  it("keeps only schema fields: texts in unknown fields, wrong types and nested extras stay out of the log", async () => {
+    gateway = await startGateway();
+    const { token } = issueToken(gateway.db, "boris", 1);
+    const rest = (tool: string, body: unknown) =>
+      fetch(new URL(`/v1/tools/${tool}`, gateway!.base), { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    const calls = () => gateway!.db.prepare("SELECT tool, params, status FROM calls ORDER BY id").all() as Array<{ tool: string; params: string; status: string }>;
+
+    await rest("brain_write", { path: "sales/playbook/x.md", content: "ТЕКСТ-В-ЧУЖОМ-ПОЛЕ", title: "ТЕКСТ-В-НАЗВАНИИ", comment: "правка" });
+    await rest("brain_write", { comment: "правка", dry_run: true, edits: [{ path: "sales/playbook/x.md", body: "ТЕКСТ-В-ТЕЛЕ", text: "ТЕКСТ-В-ЛИШНЕМ-ПОЛЕ" }] });
+    await rest("brain_write", { path: "sales/playbook/x.md", body: { text: "ТЕКСТ-В-ОБЪЕКТЕ" }, edits: "ТЕКСТ-В-СТРОКЕ", comment: "правка" });
+    await rest("brain_search", { query: "звонок", prototype: "ТЕКСТ-В-ЧУЖОМ-ПОЛЕ" });
+    await rest("brain_read", { path: "sales/playbook/discovery-call.md", constructor: "ТЕКСТ-В-ЧУЖОМ-ПОЛЕ" });
+
+    const rows = calls();
+    const logged = JSON.stringify(rows);
+    for (const secret of ["ТЕКСТ-В-ЧУЖОМ-ПОЛЕ", "ТЕКСТ-В-НАЗВАНИИ", "ТЕКСТ-В-ТЕЛЕ", "ТЕКСТ-В-ЛИШНЕМ-ПОЛЕ", "ТЕКСТ-В-ОБЪЕКТЕ", "ТЕКСТ-В-СТРОКЕ"]) expect(logged, secret).not.toContain(secret);
+    expect(rows.map((r) => r.tool)).toEqual(["brain_write", "brain_write", "brain_write", "brain_search", "brain_read"]);
+    expect(JSON.parse(rows[0]!.params)).toEqual({ path: "sales/playbook/x.md", comment: "правка", ignored_fields: ["content", "title"] });
+    expect(JSON.parse(rows[1]!.params).edits).toEqual([{ path: "sales/playbook/x.md", body: "<12 chars>" }]);
+    expect(JSON.parse(rows[2]!.params)).toMatchObject({ body: "<object>", edits: "<14 chars>" });
+    expect(JSON.parse(rows[3]!.params)).toEqual({ query: "звонок", ignored_fields: ["prototype"] });
+    expect(JSON.parse(rows[4]!.params)).toEqual({ path: "sales/playbook/discovery-call.md", ignored_fields: ["constructor"] });
+  });
+});
+
 describe("adapter example: crm_deal", () => {
   it("adds the key only on the gateway side and returns only safe fields", async () => {
     const seen: Array<{ url: string; auth: string | null }> = [];

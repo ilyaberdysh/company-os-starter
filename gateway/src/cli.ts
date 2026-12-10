@@ -4,6 +4,7 @@ import { loadConfig } from "./config.js";
 import { openDb, recentCalls } from "./db.js";
 import { GitRepo } from "./git.js";
 import { parseDirectory } from "./people.js";
+import { requireBrain } from "./startup.js";
 import { issueToken, listTokens, revokePerson, revokeToken } from "./tokens.js";
 
 /**
@@ -24,6 +25,7 @@ const flag = (name: string) => {
 };
 
 if (area === "token" && command === "issue" && arg) {
+  requireBrain(config, { files: true });
   await new GitRepo(config.brainDir, { url: config.brainGitUrl, branch: config.gitBranch, refreshMs: 0 }).fastForward();
   const { people } = parseDirectory(readFileSync(join(config.brainDir, "people.yaml"), "utf8"), readFileSync(join(config.brainDir, "roles.yaml"), "utf8"));
   if (!people.get(arg)?.active) {

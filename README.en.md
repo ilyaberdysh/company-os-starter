@@ -18,6 +18,17 @@ Read AGENTS.md and build Company OS for our company. Start with the interview.
 
 The agent asks questions about your company and builds the system in stages. You do the secrets, DNS and the sign-in app yourself. The agent tells you when and what.
 
+## Try it in two minutes
+
+No agent and no external accounts. You need Node.js 24 and git.
+
+```bash
+git clone https://github.com/ilyaberdysh/company-os-starter && cd company-os-starter
+./scripts/demo.sh
+```
+
+The script builds the gateway, creates a demo knowledge base and skills from the templates, issues a one-day token for Anna and calls `whoami`, `brain_search`, `open` and a `brain_write` preview. The gateway keeps running on `http://localhost:3000`. At the end the script prints the command that connects Claude Code to it. The token lives in a file: do not paste it into a chat.
+
 ## Three principles
 
 1. Knowledge stays separate from the model. It lives in git as Markdown. You can change the model or the client, and the knowledge stays in place.
@@ -48,6 +59,7 @@ A request goes like this:
 | [gateway/](gateway/) | Working gateway: MCP over HTTP (six tools, the rest through `run`), SSO and tokens, roles, writes with one confirmation, skills, call log, agent shelf, adapter example. Tests and a Dockerfile |
 | [gateway/dev/](gateway/dev/) | Local OIDC mock: test sign-in without Google |
 | [templates/brain/](templates/brain/) | Knowledge base template: rules, roles, people, note schema, linter, example department notes |
+| [scripts/demo.sh](scripts/demo.sh) | One-command local demo: gateway, demo knowledge base, token, check calls |
 | [templates/skills/](templates/skills/) | Skills repository template: rules for the agent and three example skills |
 | [agents/](agents/) | Cloud agents: connection, writes without a person through an observer, example code and a network with an allowlist |
 | [docs/connect-clients.md](docs/connect-clients.md) | How to connect: one sign-in path for employees (the Claude connector, four steps), other clients for developers |
