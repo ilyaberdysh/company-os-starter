@@ -37,12 +37,20 @@ export interface ToolDef<S extends z.ZodRawShape = z.ZodRawShape> {
   run: (args: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<unknown>;
   /** Одна строка для каталога операций run. Без неё каталог берёт первое предложение description. */
   summary?: string;
-  /** Что писать в журнал вместо параметров: без текстов, кодов и подписей. */
+  /** Что писать в журнал вместо полей схемы: без текстов, кодов и подписей. Поля вне схемы в журнал не попадают, их отсекает loggedParams. */
   logParams?: (args: Record<string, unknown>) => unknown;
 }
 
 const tool = <S extends z.ZodRawShape>(def: ToolDef<S>) => def;
-const size = (value: unknown) => (typeof value === "string" ? `<${value.length} chars>` : value);
+const size = (value: unknown) => (typeof value === "string" ? `<${value.length} chars>` : value !== null && typeof value === "object" ? "<object>" : value);
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+const MAX_LOGGED_FIELD = 200;
+const loggedFields = (fields: unknown) =>
+  isRecord(fields) ? Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, typeof value === "string" && value.length > MAX_LOGGED_FIELD ? size(value) : value])) : size(fields);
+const loggedEdit = (edit: unknown) => {
+  const e = isRecord(edit) ? edit : {};
+  return { action: e.action, path: e.path, ...(e.fields === undefined ? {} : { fields: loggedFields(e.fields) }), ...(e.body === undefined ? {} : { body: size(e.body) }) };
+};
 
 const noteFields = z.record(z.string().min(1).max(64), z.union([z.string().max(2000), z.number(), z.boolean(), z.array(z.string().max(200)).max(50), z.record(z.string(), z.string().max(2000)), z.null()]));
 const noteEdit = {
@@ -120,9 +128,13 @@ export const tools: Record<ToolName, ToolDef<any>> = {
     },
     run: (args, { brain, db, config, person }) => brainWrite({ brain, db, config }, person, args),
     logParams: (a) => ({
-      ...a,
+      action: a.action,
+      path: a.path,
+      comment: a.comment,
+      dry_run: a.dry_run,
+      ...(a.fields === undefined ? {} : { fields: loggedFields(a.fields) }),
       ...(a.body === undefined ? {} : { body: size(a.body) }),
-      ...(Array.isArray(a.edits) ? { edits: a.edits.map((e: Record<string, unknown>) => ({ ...e, ...(e.body === undefined ? {} : { body: size(e.body) }) })) } : {}),
+      ...(a.edits === undefined ? {} : { edits: Array.isArray(a.edits) ? a.edits.map(loggedEdit) : size(a.edits) }),
       ...(a.confirm === undefined ? {} : { confirm: "<code>" }),
       ...(a.approval === undefined ? {} : { approval: "<signed>" }),
     }),

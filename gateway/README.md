@@ -30,7 +30,7 @@ flowchart LR
 | Запись | `src/brain-write.ts`, `src/confirm.ts` | Одно подтверждение: сводка, код, коммит. Пакет правок `edits` — одна сводка, один код, один коммит. Для сервисных ролей: подпись доверенного кода или прямая запись |
 | Скиллы и меню | `src/skills.ts`, `src/open.ts`, `src/instructions.ts` | Каталог и чтение скиллов по роли через `open`, имена скиллов в описании `open`, правила и каталог в instructions. Карта контекста: [../docs/context-map.md](../docs/context-map.md) |
 | Полка агентов | `src/shelf.ts`, `src/web-auth.ts`, `src/agent-history.ts` | Страница `/agents` для людей, вошедших через SSO: доступ, инструменты, работа за 7 дней, последние вызовы (только `admin`), последние изменения из git |
-| Журнал | `src/db.ts` | Каждый вызов: кто, инструмент, параметры без текстов и кодов, результат, длительность |
+| Журнал | `src/db.ts`, `loggedParams` в `src/server.ts` | Каждый вызов: кто, инструмент, результат, длительность и параметры. Параметры пишутся только по полям схемы инструмента: текст заметки `body` заменён на `<N chars>`, коды и подписи на `<code>` и `<signed>`. Лишние поля вызова в журнал не попадают, остаются только их имена в `ignored_fields` |
 | Пример адаптера | `src/adapters/crm.ts` | `crm_deal`: сделка из CRM. Ключ только в шлюзе, наружу только безопасные поля |
 
 ## Инструменты
@@ -110,7 +110,9 @@ flowchart LR
 
 ## Запуск локально
 
-Нужны Node.js 24 и git. Команды ниже идут из папки `gateway/` клона этого репозитория. Если вы скопировали `gateway/` в свой репозиторий, папки `../templates/` там нет: в `BRAIN_DIR` и `SKILLS_DIR` укажите клоны своей базы знаний и репозитория скиллов.
+Одной командой, без шагов ниже: `../scripts/demo.sh` (делает то же самое во временной папке). Шаги ниже нужны, если вы подключаете свои клоны базы знаний и скиллов.
+
+Нужны Node.js 24 и git. Если запустить шлюз или `cli.js` без `BRAIN_DIR` (и без `BRAIN_GIT_URL`), они печатают, что именно не задано. Команды ниже идут из папки `gateway/` клона этого репозитория. Если вы скопировали `gateway/` в свой репозиторий, папки `../templates/` там нет: в `BRAIN_DIR` и `SKILLS_DIR` укажите клоны своей базы знаний и репозитория скиллов.
 
 ```bash
 npm ci
@@ -131,6 +133,19 @@ BRAIN_DIR=/tmp/demo-brain DB_PATH=/tmp/demo-gateway.db node dist/cli.js token is
 Без `SSO_CLIENT_ID` и `SSO_CLIENT_SECRET` вход через OAuth и полка агентов выключены: работают только личные токены, а `/.well-known/oauth-authorization-server` отвечает 404. Проверить вход без Google можно через локальный OIDC-мок: [dev/README.md](dev/README.md). Только для локальной проверки, в прод не ставить.
 
 Проверка без клиента: `curl -s localhost:3000/v1/tools/whoami -H "Authorization: Bearer <токен>" -H 'content-type: application/json' -d '{}'`. Остальные инструменты вызываются так же, по имени: `/v1/tools/brain_search`, `/v1/tools/brain_read`, `/v1/tools/open`. В REST `run` не нужен: операции вызываются по имени напрямую.
+
+Запись `brain_write` идёт в два шага. Шаг 0 необязателен: `dry_run` проверяет права и правила базы и ничего не пишет.
+
+```bash
+call() { curl -s localhost:3000/v1/tools/brain_write -H "Authorization: Bearer <токен>" -H 'content-type: application/json' -d "$1"; echo; }
+NOTE='"action":"create","path":"product/features/demo-note.md","fields":{"title":"Демо-заметка","access":["team"],"owner":"anna","kind":"process"},"body":"Проверка записи.","comment":"демо: проверка записи"'
+
+call "{$NOTE,\"dry_run\":true}"            # проверка: status checked, written false, ничего не пишет
+call "{$NOTE}"                             # шаг 1: предпросмотр, в ответе summary и confirm_code вида XXXX-XXXX
+call "{$NOTE,\"confirm\":\"XXXX-XXXX\"}"    # шаг 2: те же параметры и код, который человек подтвердил: один коммит в базе
+```
+
+Что нужно знать новичку: `fields` задаёт поля заметки (`title`, `access`, `owner`, `kind`), `id` и даты ставит шлюз, `comment` обязателен. Для `kind: fact` в тексте нужна строка «Как проверить:», без неё запись отклонена линтером. Код действует 10 минут и один раз, для одной правки. Повтор вызова после записи отвечает `conflict`: заметка уже создана.
 
 Проверка в клиенте: `claude mcp add --transport http company-os http://localhost:3000/mcp --header "Authorization: Bearer <токен>"`, затем попросите агента вызвать `whoami`. Имя и адрес идут до `--header`, потому что `--header` принимает список значений и забирает следом идущие аргументы. Не вставляйте токен в чат с агентом: введите команду в терминале сами.
 

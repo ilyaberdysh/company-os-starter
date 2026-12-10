@@ -4,8 +4,11 @@ import { openDb } from "./db.js";
 import { GitRepo } from "./git.js";
 import { createGateway } from "./server.js";
 import { Skills } from "./skills.js";
+import { requireBrain, requireSkills } from "./startup.js";
 
 const config = loadConfig();
+requireBrain(config);
+requireSkills(config);
 const author = { name: config.commitName, email: config.commitEmail };
 const brain = new Brain(new GitRepo(config.brainDir, { url: config.brainGitUrl, branch: config.gitBranch, refreshMs: config.refreshSeconds * 1000, author }));
 await brain.repo.init();

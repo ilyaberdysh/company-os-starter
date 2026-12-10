@@ -46,6 +46,22 @@ type Outcome = { ok: true; result: unknown; text: string } | { ok: false; code: 
 
 const BODY_LIMIT = 1_000_000;
 
+const MAX_LOGGED_STRING = 500;
+
+/** Параметры для журнала: только поля схемы инструмента. Остальные поля вызова в журнал не попадают, пишутся лишь их имена. */
+export function loggedParams(def: ToolDef, args: unknown): unknown {
+  const given = args !== null && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+  const inSchema = (key: string) => Object.hasOwn(def.schema, key);
+  const known = Object.fromEntries(
+    Object.entries(given)
+      .filter(([key]) => inSchema(key))
+      .map(([key, value]) => [key, typeof value === "string" && value.length > MAX_LOGGED_STRING ? `<${value.length} chars>` : value]),
+  );
+  const shaped = (def.logParams ? def.logParams(known) : known) as Record<string, unknown>;
+  const ignored = Object.keys(given).filter((key) => !inSchema(key));
+  return ignored.length ? { ...shaped, ignored_fields: ignored } : shaped;
+}
+
 async function runTool(deps: Deps, limiters: { human: RateLimiter; service: RateLimiter }, { person, token }: Caller, name: string, def: ToolDef, args: unknown): Promise<Outcome> {
   const started = Date.now();
   const service = person.kind === "service";
@@ -65,14 +81,13 @@ async function runTool(deps: Deps, limiters: { human: RateLimiter; service: Rate
       outcome = { ok: false, code, error: e instanceof Error ? e.message : String(e) };
     }
   }
-  const params = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
   logCall(deps.db, {
     started,
     personId: person.id,
     kind: person.kind,
     tokenId: token.id,
     tool: name,
-    params: def.logParams ? def.logParams(params) : params,
+    params: loggedParams(def, args),
     ...(outcome.ok ? {} : { error: { code: outcome.code, message: outcome.error } }),
   });
   return outcome;
@@ -140,7 +155,7 @@ async function buildMcp(deps: Deps, call: Call, caller: Caller, withInstructions
     if (name) return runAs(name, tools[name] as unknown as ToolDef, parsed);
     const reject: ToolDef = {
       description: "",
-      schema: {},
+      schema: { tool: z.string() },
       run: async () => {
         throw new ToolError("not_found", `run: tool ${tool} not found or no access. Available: ${available.filter((n) => n !== "open").join(", ")}; run({tool: "help"}) lists them`);
       },
